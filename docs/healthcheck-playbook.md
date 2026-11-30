@@ -176,10 +176,10 @@ aieos-governance-foundation/tests/run-all.sh --with-integration
 ### A6. judge calibration currency (Tier 3)
 
 **What it checks:**
-- Every LLM-backed validator with calibration coverage has a fresh `calibration.lock` entry (prompt sha and judge model match the live pair)
+- Every LLM-backed validator with calibration coverage has a fresh `calibration.lock` entry: prompt sha and judge model match the live pair, every listed input (spec, template when the judge receives it, gold set) hashes the same, and the entry has not passed its 7-day `expires_at`
 - Calibration results still meet the role's thresholds (freeze-gate: zero false-PASS + agreement >= 0.9; advisory: >= 0.75) -- thresholds are defined once in `aieos-schema/schema/calibration-report.yaml`
 
-**When to run:** On the three recalibration triggers -- **judge model change** (this is the healthcheck trigger: any provider/model update in harness config invalidates every lock entry pinning the old model), **validator prompt change** (kit CI catches this automatically per push), and **schedule** (with each framework release, alongside A5). Never per push -- the per-push path is the deterministic hash compare only.
+**When to run:** On the recalibration triggers -- **lock expiry** (7 days after the run; kit CI warns, the conductor refuses unattended walks), **spec, template or gold-set change** (kit CI catches this per push), **judge model change** (this is the healthcheck trigger: any provider/model update in harness config invalidates every lock entry pinning the old model), **validator prompt change** (kit CI catches this automatically per push), and **schedule** (with each framework release, alongside A5). Never per push -- the per-push path is the deterministic hash compare only.
 
 **Command:**
 ```bash

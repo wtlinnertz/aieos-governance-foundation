@@ -18,10 +18,13 @@ and let nothing unattended trust an unmeasured judge.
    artifact score.
 2. **The CI path is deterministic; only the calibration run costs
    money.** A `calibration.lock` at kit root pins each validator to the
-   judge identity it was measured under (`prompt_sha256`, `model`).
-   Per-push CI compares hashes -- no LLM call, no judge judging the
-   judge. The paid gold-set run happens only on three triggers: judge
-   model change, validator prompt change, schedule.
+   judge identity it was measured under (`prompt_sha256`, `model`),
+   fingerprints every file the verdict depends on (`inputs`: the spec,
+   the template when the judge receives it, and the whole gold set), and
+   expires 7 days after the run (`expires_at`). Per-push CI compares
+   hashes -- no LLM call, no judge judging the judge. The paid gold-set
+   run happens only when the judge model, the validator prompt or any
+   listed input changes, or when the lock expires.
 
 ## Contracts (defined once, in aieos-schema)
 
@@ -33,7 +36,8 @@ and let nothing unattended trust an unmeasured judge.
 - `schema/calibration-report.yaml` -- the evidence record of one run,
   committed beside the gold set. Carries the per-role thresholds and the
   fixed 3-runs-per-case constant that implementations read.
-- `schema/calibration-lock.yaml` -- the deterministic CI contract.
+- `schema/calibration-lock.yaml` -- the deterministic CI contract
+  (v1.1 adds `inputs` and `expires_at`, FR-025).
 
 ## Scoring is asymmetric by design
 
@@ -50,17 +54,16 @@ and stored as the drift-trend metric; no verdict logic reads it.
 
 Every disputed verdict in a real run becomes a gold case -- the
 regression-test discipline applied to judges. Whoever changes a
-validator's spec relabels the affected gold cases in the same PR;
-enforcement is free because the spec change alters the prompt, the
-prompt sha diverges from the lock, and CI reports stale until
-recalibration.
+validator's spec relabels the affected gold cases in the same PR.
+Enforcement is free: the spec and every gold file are lock `inputs`, so
+the edit changes their hashes and CI reports stale until recalibration.
 
 ## Enforcement surfaces
 
 | Surface | Check | Cost |
 |---------|-------|------|
-| Kit CI (`kit-ci.yml` -> `scripts/check-calibration-lock.py`) | Prompt-sha half of staleness; no-op for kits without a lock (adoption is per-validator) | Zero LLM calls |
-| `harness calibrate --check-only` | Both halves (prompt sha + model) against harness config | Zero LLM calls |
+| Kit CI (`kit-ci.yml` -> `scripts/check-calibration-lock.py`) | Prompt sha and every listed input fail on change. Expiry only warns, so an aging lock never turns unrelated PRs red. No-op for kits without a lock (adoption is per-validator) | Zero LLM calls |
+| `harness calibrate --check-only` | Prompt sha, model (against harness config), inputs and expiry. Expired counts as stale | Zero LLM calls |
 | `harness calibrate` | Full gold-set run; writes the report always, the lock only on PASS | ~36 judge calls per validator (12 cases x 3 runs) |
 | Dark-factory conductor (slice 4, planned) | Refuses an UNATTENDED walk if any validator on the path has a stale or failing lock; attended runs warn | Zero LLM calls |
 
@@ -85,9 +88,9 @@ remediation.
   documents (PRD, ACF) are judged without them during calibration. If
   this materially distorts a gate, the v2 path is upstream fixture
   references in the gold-case schema.
-- Kit CI checks the prompt half of staleness only; the model half
-  requires harness config and is enforced by `--check-only` and the
-  conductor precondition.
+- Kit CI cannot check the model, which lives in harness config. It is
+  enforced by `--check-only` and the conductor precondition. Kit CI also
+  only warns on expiry, by decision (2026-11-29).
 - Distilled-judge cost guidance is documented, not enforced (no
   distilled-judge sourcing exists yet).
 
